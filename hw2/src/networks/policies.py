@@ -60,7 +60,7 @@ class MLPPolicy(nn.Module):
     def get_action(self, obs: np.ndarray) -> np.ndarray:
         """Takes a single observation (as a numpy array) and returns a single action (as a numpy array)."""
         # TODO: implement get_action
-        action = None
+        action = ptu.to_numpy(self(ptu.from_numpy(obs[None])).sample()[0])
 
         return action
 
@@ -71,11 +71,9 @@ class MLPPolicy(nn.Module):
         flexible objects, such as a `torch.distributions.Distribution` object. It's up to you!
         """
         if self.discrete:
-            # TODO: define the forward pass for a policy with a discrete action space.
-            pass
+            return D.Categorical(logits=self.logits_net(obs))
         else:
-            # TODO: define the forward pass for a policy with a continuous action space.
-            pass
+            return D.Independent(D.Normal(self.mean_net(obs), self.logstd.exp()), 1)
 
     def update(self, obs: np.ndarray, actions: np.ndarray, *args, **kwargs) -> dict:
         """
@@ -100,10 +98,13 @@ class MLPPolicyPG(MLPPolicy):
         advantages = ptu.from_numpy(advantages)
 
         # TODO: compute the policy gradient actor loss
-        loss = None
+        if self.discrete:
+            actions = actions.long()
+        loss = -(self(obs).log_prob(actions) * advantages.detach()).mean()
 
-        # TODO: perform an optimizer step
-        pass
+        self.optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Actor Loss": loss.item(),

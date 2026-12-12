@@ -1,0 +1,92 @@
+name: CS285 HW2 policy gradient implementation and experiments
+on:
+  push:
+    branches: [edidada/hw2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: hw2/src
+      WANDB_MODE: offline
+      OMP_NUM_THREADS: '1'
+      SDL_VIDEODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.10'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y swig libgl1 libosmesa6 libglfw3
+      - shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project --with-editable ./hw2 --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/check_hw2.py 2>&1 | tee hw2-checks.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw2-independent-checks
+          path: hw2-checks.log
+  experiments:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [cartpole, cheetah, lunar, pendulum]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: hw2
+        shell: bash
+    env:
+      PYTHONPATH: src
+      WANDB_MODE: offline
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      SDL_VIDEODRIVER: dummy
+      MUJOCO_GL: osmesa
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.10'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y swig libgl1 libosmesa6 libglfw3
+      - run: |
+          set -euo pipefail
+          uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python ../validation/run_hw2_experiments.py ${{ matrix.group }} 2>&1 | tee ../hw2-${{ matrix.group }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw2-${{ matrix.group }}
+          path: |
+            hw2/exp/
+            hw2/commands.json
+            hw2-${{ matrix.group }}.log
+          retention-days: 14
+  actual-results:
+    needs: experiments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cs285-hw2-*
+          path: downloaded
+      - run: uv run --no-project --with matplotlib python validation/summarize_hw2.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw2-actual-results
+          path: output/
