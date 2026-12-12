@@ -1,0 +1,33 @@
+name: CS285 HW4 independent numerical and tiny-model checks
+on:
+  push:
+    branches: [edidada/hw4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: hw4
+      WANDB_MODE: offline
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project --with-editable './hw4[remote]' --with 'torch==2.6.0+cpu' --with 'transformers==4.56.2' --with 'peft==0.18.1' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/check_hw4.py 2>&1 | tee hw4-checks.log
+          if grep -q '^Traceback' hw4-checks.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw4-independent-checks
+          path: hw4-checks.log

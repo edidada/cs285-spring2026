@@ -49,4 +49,21 @@ def iter_minibatches(
     # - Slice ALL tensor fields consistently with the same minibatch indices.
     # - Keep task_names / completion_texts aligned with the same indices when present.
     # - If device is not None, move the minibatch to that device before yielding.
-    raise NotImplementedError("student TODO: iter_minibatches")
+    if minibatch_size <= 0:
+        raise ValueError("minibatch_size must be positive")
+    n = batch.input_ids.shape[0]
+    indices = (torch.randperm(n, generator=generator, device=batch.input_ids.device)
+               if shuffle else torch.arange(n, device=batch.input_ids.device))
+    for start in range(0, n, minibatch_size):
+        selected = indices[start:start + minibatch_size]
+        items = selected.tolist()
+        fields = {}
+        for name, value in vars(batch).items():
+            if torch.is_tensor(value):
+                fields[name] = value.index_select(0, selected.to(value.device))
+            elif value is not None:
+                fields[name] = [value[i] for i in items]
+            else:
+                fields[name] = None
+        minibatch = RolloutBatch(**fields)
+        yield minibatch.to(device) if device is not None else minibatch
