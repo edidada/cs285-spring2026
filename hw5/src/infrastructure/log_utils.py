@@ -150,7 +150,6 @@ def setup_wandb(
         id=run_id,
         resume=resume,
         settings=wandb.Settings(
-            start_method='thread',
             _disable_stats=False,
         ),
         mode=mode,

@@ -64,8 +64,12 @@ class SACBCAgent(nn.Module):
         Update Q(s, a)
         """
         # TODO(student): Compute the Q loss
-        q = ...
-        loss = ...
+        with torch.no_grad():
+            next_action = self.actor(next_observations).sample()
+            next_q = self.target_critic(next_observations, next_action).mean(dim=0)
+            target = rewards + self.discount * (1 - dones.float()) * next_q
+        q = self.critic(observations, actions)
+        loss = (q - target[None]).square().mean(dim=1).sum()
 
         self.critic_optimizer.zero_grad()
         loss.backward()
@@ -88,12 +92,14 @@ class SACBCAgent(nn.Module):
         Update the actor
         """
         # TODO(student): Compute the actor loss
-        q_loss = ...
+        dist = self.actor(observations)
+        actor_actions = dist.rsample()
+        q_loss = -self.critic(observations, actor_actions).mean()
 
-        mses = ...
-        bc_loss = ...
+        mses = (actor_actions - actions).square().mean(dim=-1)
+        bc_loss = self.alpha * mses.mean()
 
-        entropy_loss = ...
+        entropy_loss = self.beta().detach() * dist.log_prob(actor_actions).mean()
 
         loss = q_loss + bc_loss + entropy_loss
 
@@ -156,4 +162,6 @@ class SACBCAgent(nn.Module):
 
     def update_target_critic(self) -> None:
         # TODO(student): Update target_critic using Polyak averaging with self.target_update_rate
-        ...
+        with torch.no_grad():
+            for target, source in zip(self.target_critic.parameters(), self.critic.parameters()):
+                target.lerp_(source, self.target_update_rate)

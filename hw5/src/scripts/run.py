@@ -253,6 +253,7 @@ def main(args, checkpoint_callback: Optional[Callable[[], None]] = None):
     wandb_resume = "must" if wandb_run_id is not None else None
     wandb_run = setup_wandb(
         project='cs285_hw5',
+        mode=os.environ.get('WANDB_MODE', 'online'),
         name=exp_name,
         group=args.run_group,
         run_id=wandb_run_id,

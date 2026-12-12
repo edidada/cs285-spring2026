@@ -51,7 +51,9 @@ class FQLAgent(nn.Module):
         observation = ptu.from_numpy(np.asarray(observation))[None]
         # TODO(student): Compute the action for evaluation
         # Hint: Unlike SAC+BC and IQL, the evaluation action is *sampled* (i.e., not the mode or mean) from the policy
-        action = ...
+        with torch.no_grad():
+            noise = torch.randn(observation.shape[0], self.action_dim, device=observation.device)
+            action = self.onestep_actor(observation, noise)
         action = torch.clamp(action, -1, 1)
         return ptu.to_numpy(action)[0]
 
@@ -62,7 +64,12 @@ class FQLAgent(nn.Module):
         """
         # TODO(student): Compute the BC flow action using the Euler method for `self.flow_steps` steps
         # Hint: This function should *only* be used in `update_onestep_actor`
-        action = ...
+        if self.flow_steps <= 0:
+            raise ValueError("flow_steps must be positive")
+        action = noise
+        for step in range(self.flow_steps):
+            times = torch.full((*action.shape[:-1], 1), step / self.flow_steps, device=action.device, dtype=action.dtype)
+            action = action + self.bc_actor(observation, action, times) / self.flow_steps
         action = torch.clamp(action, -1, 1)
         return action
 
@@ -81,8 +88,13 @@ class FQLAgent(nn.Module):
         # TODO(student): Compute the Q loss
         # Hint: Use the one-step actor to compute next actions
         # Hint: Remember to clamp the actions to be in [-1, 1] when feeding them to the critic!
-        q = ...
-        loss = ...
+        with torch.no_grad():
+            noise = torch.randn_like(actions)
+            next_action = self.onestep_actor(next_observations, noise).clamp(-1, 1)
+            target_q = self.target_critic(next_observations, next_action).mean(dim=0)
+            target = rewards + self.discount * (1 - dones.float()) * target_q
+        q = self.critic(observations, actions)
+        loss = (q - target[None]).square().mean(dim=1).sum()
 
         self.critic_optimizer.zero_grad()
         loss.backward()
@@ -105,7 +117,11 @@ class FQLAgent(nn.Module):
         Update the BC actor
         """
         # TODO(student): Compute the BC flow loss
-        loss = ...
+        noise = torch.randn_like(actions)
+        times = torch.rand((*actions.shape[:-1], 1), device=actions.device, dtype=actions.dtype)
+        interpolated = (1 - times) * noise + times * actions
+        velocity = self.bc_actor(observations, interpolated, times)
+        loss = (velocity - (actions - noise)).square().mean()
 
         self.bc_actor_optimizer.zero_grad()
         loss.backward()
@@ -126,16 +142,20 @@ class FQLAgent(nn.Module):
         """
         # TODO(student): Compute the one-step actor loss
         # Hint: Do *not* clip the one-step actor actions when computing the distillation loss
-        distill_loss = ...
+        noise = torch.randn_like(actions)
+        predicted = self.onestep_actor(observations, noise)
+        with torch.no_grad():
+            teacher = self.get_bc_action(observations, noise)
+        distill_loss = self.alpha * (predicted - teacher).square().mean()
 
         # Hint: *Do* clip the one-step actor actions when feeding them to the critic
-        q_loss = ...
+        q_loss = -self.critic(observations, predicted.clamp(-1, 1)).mean()
 
         # Total loss.
         loss = distill_loss + q_loss
 
         # Additional metrics for logging.
-        mse = ...
+        mse = (predicted - actions).square().mean()
 
         self.onestep_actor_optimizer.zero_grad()
         loss.backward()
@@ -172,4 +192,6 @@ class FQLAgent(nn.Module):
 
     def update_target_critic(self) -> None:
         # TODO(student): Update target_critic using Polyak averaging with self.target_update_rate
-        ...
+        with torch.no_grad():
+            for target, source in zip(self.target_critic.parameters(), self.critic.parameters()):
+                target.lerp_(source, self.target_update_rate)

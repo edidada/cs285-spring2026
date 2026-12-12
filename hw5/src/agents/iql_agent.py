@@ -59,7 +59,7 @@ class IQLAgent(nn.Module):
         Compute the expectile loss for IQL
         """
         # TODO(student): Implement the expectile loss
-        return ...
+        return torch.where(adv >= 0, expectile, 1 - expectile) * adv.square()
 
     @torch.compile
     def update_v(
@@ -71,8 +71,10 @@ class IQLAgent(nn.Module):
         Update V(s) with expectile regression
         """
         # TODO(student): Compute the value loss
-        v = ...
-        loss = ...
+        with torch.no_grad():
+            target_q = self.target_critic(observations, actions).min(dim=0).values
+        v = self.value(observations)
+        loss = self.iql_expectile_loss(target_q - v, self.expectile).mean()
 
         self.value_optimizer.zero_grad()
         loss.backward()
@@ -98,8 +100,10 @@ class IQLAgent(nn.Module):
         Update Q(s, a)
         """
         # TODO(student): Compute the Q loss
-        q = ...
-        loss = ...
+        with torch.no_grad():
+            target = rewards + self.discount * (1 - dones.float()) * self.value(next_observations)
+        q = self.critic(observations, actions)
+        loss = (q - target[None]).square().mean(dim=1).sum()
 
         self.critic_optimizer.zero_grad()
         loss.backward()
@@ -122,8 +126,11 @@ class IQLAgent(nn.Module):
         Update the actor using advantage-weighted regression
         """
         # TODO(student): Compute the actor loss
-        dist = ...
-        loss = ...
+        with torch.no_grad():
+            advantage = self.critic(observations, actions).min(dim=0).values - self.value(observations)
+            weights = (self.alpha * advantage).clamp(max=float(np.log(100.0))).exp()
+        dist = self.actor(observations)
+        loss = -(weights * dist.log_prob(actions)).mean()
 
         self.actor_optimizer.zero_grad()
         loss.backward()
@@ -158,4 +165,6 @@ class IQLAgent(nn.Module):
 
     def update_target_critic(self) -> None:
         # TODO(student): Update target_critic using Polyak averaging with self.target_update_rate
-        ...
+        with torch.no_grad():
+            for target, source in zip(self.target_critic.parameters(), self.critic.parameters()):
+                target.lerp_(source, self.target_update_rate)
