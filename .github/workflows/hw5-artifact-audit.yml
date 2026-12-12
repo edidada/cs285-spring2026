@@ -36,8 +36,9 @@ jobs:
           assert len(paths)==1,paths
           p=pathlib.Path(paths[0]); c=torch.load(p,map_location='cpu',weights_only=False)
           rows=list(csv.DictReader((p.parent/'eval.csv').open()))
-          flags=json.loads((p.parent/'flags.json').read_text())
-          result={'source_run':48954437862,'source_sha':'18b920b1a9271b82b39dc4dbc3148243b2d7bc82','experiment':flags['exp_name'],'checkpoint_status':c['status'],'next_step':c['next_step'],'checkpoint_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'evaluations':rows,'formal_submission':False}
+          flags_path=p.parent/'flags.json'
+          flags=json.loads(flags_path.read_text()) if flags_path.exists() else {}
+          result={'source_run':48954437862,'source_sha':'18b920b1a9271b82b39dc4dbc3148243b2d7bc82','experiment':flags.get('exp_name',p.parent.name),'checkpoint_status':c['status'],'next_step':c['next_step'],'checkpoint_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'evaluations':rows,'formal_submission':False}
           pathlib.Path('audit.json').write_text(json.dumps(result,indent=2)+'\n')
           print(json.dumps(result,indent=2))
           assert c['status']=='completed' and c['next_step']==1000001
