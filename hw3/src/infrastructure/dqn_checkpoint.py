@@ -5,6 +5,7 @@ ALE clone_state(include_rng=True) captures emulator RNG; Python-side wrappers,
 frame stacks, spaces, optimizer, scheduler and all process RNGs are separate state.
 """
 import copy
+import copyreg
 import io
 import os
 import pickle
@@ -14,10 +15,28 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from gym.utils.seeding import RandomNumberGenerator
 
 _ENV_REFERENCES = {'env', 'ale', 'viewer', '_viewer', 'window', '_window'}
 _TRANSITION_ARRAYS = {'observations', 'next_observations', 'actions', 'rewards',
                       'dones', 'observation_framebuffer_idcs', 'next_observation_framebuffer_idcs'}
+
+
+def _restore_generator(generator_type, bit_generator_type, state):
+    bit_generator = bit_generator_type(0)
+    bit_generator.state = state
+    return generator_type(bit_generator)
+
+
+def _reduce_generator(generator):
+    # Gym 0.25 overrides NumPy's reducer with an old constructor signature that
+    # breaks with NumPy 1.26. Serialize the explicit bit-generator state instead,
+    # retaining the Gym subclass and its legacy methods without consuming RNG.
+    return _restore_generator, (type(generator), type(generator.bit_generator),
+                                generator.bit_generator.state)
+
+
+copyreg.pickle(RandomNumberGenerator, _reduce_generator)
 
 
 def _class_name(value):
