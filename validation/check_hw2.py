@@ -97,4 +97,6 @@ class PolicyGradients(unittest.TestCase):
         self.assertEqual(path['terminal'][-1],1.)
         self.assertTrue(np.isfinite(path['reward']).all())
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__=='__main__':
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(PolicyGradients))
+    raise SystemExit(0 if result.wasSuccessful() else 1)
