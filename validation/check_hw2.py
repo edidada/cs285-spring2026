@@ -79,6 +79,17 @@ class PolicyGradients(unittest.TestCase):
             np.testing.assert_array_equal(path['terminal'],[0]*(expected-1)+[1])
         paths,steps=utils.sample_trajectories(Env(),Policy(),8,3)
         self.assertEqual(steps,9);self.assertEqual(len(paths),3)
+    def test_offline_logging_startup(self):
+        import tempfile
+        from pathlib import Path
+        import wandb
+        from infrastructure.log_utils import setup_wandb,Logger
+        setup_wandb(project='cs285-hw2-independent-check',name='offline-startup',mode='offline')
+        with tempfile.TemporaryDirectory() as directory:
+            logger=Logger(str(Path(directory)/'log.csv'))
+            logger.log({'test_metric':1.},0);logger.close()
+            self.assertIn('test_metric',(Path(directory)/'log.csv').read_text())
+        wandb.finish()
     def test_cartpole_environment_integration(self):
         env=gym.make('CartPole-v0');policy=MLPPolicyPG(2,4,True,1,8,.01)
         path=utils.sample_trajectory(env,policy,10);env.close()
