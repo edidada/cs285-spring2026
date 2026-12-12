@@ -20,7 +20,7 @@ from hw1_imitation.data import (
     load_pusht_zarr,
 )
 from hw1_imitation.model import build_policy, PolicyType
-from hw1_imitation.evaluation import Logger
+from hw1_imitation.evaluation import Logger, evaluate_policy
 
 LOGDIR_PREFIX = "exp"
 
@@ -127,7 +127,41 @@ def run_training(config: TrainConfig) -> None:
     )
     logger = Logger(log_dir)
 
-    ### TODO: PUT YOUR MAIN TRAINING LOOP HERE ###
+    optimizer = torch.optim.Adam(model.parameters(), lr=config.lr, weight_decay=config.weight_decay)
+    if len(loader) == 0:
+        raise ValueError("No complete training batch; reduce batch_size or chunk_size")
+    if config.num_epochs < 1 or config.eval_interval < 1 or config.log_interval < 1:
+        raise ValueError("num_epochs, eval_interval and log_interval must be positive")
+    step = 0
+    for epoch in range(config.num_epochs):
+        model.train()
+        for state, action_chunk in loader:
+            state, action_chunk = state.to(device), action_chunk.to(device)
+            optimizer.zero_grad(set_to_none=True)
+            loss = model.compute_loss(state, action_chunk)
+            if not torch.isfinite(loss):
+                raise FloatingPointError(f"Non-finite training loss at step {step}")
+            loss.backward()
+            optimizer.step()
+            step += 1
+            if step == 1 or step % config.log_interval == 0:
+                metrics = {"train/loss": float(loss.detach()), "train/epoch": epoch + 1}
+                if step == 1:
+                    # Logger fixes CSV columns on the first row; reserve evaluation's column.
+                    metrics["eval/mean_reward"] = float("nan")
+                logger.log(metrics, step=step)
+            if step % config.eval_interval == 0:
+                evaluate_policy(model, normalizer, device, config.chunk_size,
+                                config.video_size, config.num_video_episodes,
+                                config.flow_num_steps, step, logger)
+                model.train()
+        print(f"Epoch {epoch + 1}/{config.num_epochs}, step {step}, loss {float(loss.detach()):.6f}", flush=True)
+    if step % config.eval_interval != 0:
+        evaluate_policy(model, normalizer, device, config.chunk_size,
+                        config.video_size, config.num_video_episodes,
+                        config.flow_num_steps, step, logger)
+    print(f"HW1_TRAINING_FINISHED policy={config.policy_type} steps={step}", flush=True)
+
 
     logger.dump_for_grading()
 
