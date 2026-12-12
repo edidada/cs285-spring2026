@@ -22,7 +22,7 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          uv run --no-project --with-editable ./hw1 --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu python validation/check_hw1.py 2>&1 | tee hw1-checks.log
+          uv run --no-project --with-editable ./hw1 --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/check_hw1.py 2>&1 | tee hw1-checks.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -53,9 +53,9 @@ jobs:
           python-version: '3.11'
       - run: |
           set -euo pipefail
-          uv run --no-project --with-editable . --with matplotlib --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu python src/hw1_imitation/train.py --policy-type ${{ matrix.policy }} --num-epochs 400 --exp-name remote-${{ matrix.policy }} 2>&1 | tee ../hw1-${{ matrix.policy }}.log
+          uv run --no-project --with-editable . --with matplotlib --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python src/hw1_imitation/train.py --policy-type ${{ matrix.policy }} --num-epochs 400 --exp-name remote-${{ matrix.policy }} 2>&1 | tee ../hw1-${{ matrix.policy }}.log
       - run: |
-          uv run --no-project --with-editable . --with matplotlib --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu python ../validation/summarize_hw1.py ${{ matrix.policy }}
+          uv run --no-project --with-editable . --with matplotlib --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python ../validation/summarize_hw1.py ${{ matrix.policy }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
