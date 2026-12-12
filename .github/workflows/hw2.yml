@@ -25,7 +25,7 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          uv run --no-project --with-editable ./hw2 --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/check_hw2.py 2>&1 | tee hw2-checks.log
+          uv run --no-project --with-editable ./hw2 --with 'torch==2.9.1+cpu' --with 'mujoco @ https://files.pythonhosted.org/packages/03/3c/af34a1d53370e2317c379faf23241c6a961e64019cfdfa85c4666b9e56a9/mujoco-2.2.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=8be58a89b2050d3db00d08117e08dcb354b9502a82ea2143c60f8a3c48a2cbca' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/check_hw2.py 2>&1 | tee hw2-checks.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,7 +61,7 @@ jobs:
           sudo apt-get install -y swig libgl1 libosmesa6 libglfw3
       - run: |
           set -euo pipefail
-          uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python ../validation/run_hw2_experiments.py ${{ matrix.group }} 2>&1 | tee ../hw2-${{ matrix.group }}.log
+          uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'mujoco @ https://files.pythonhosted.org/packages/03/3c/af34a1d53370e2317c379faf23241c6a961e64019cfdfa85c4666b9e56a9/mujoco-2.2.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=8be58a89b2050d3db00d08117e08dcb354b9502a82ea2143c60f8a3c48a2cbca' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python ../validation/run_hw2_experiments.py ${{ matrix.group }} 2>&1 | tee ../hw2-${{ matrix.group }}.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
