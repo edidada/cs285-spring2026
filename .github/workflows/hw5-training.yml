@@ -1,5 +1,8 @@
 name: CS285 HW5 full OGBench training
 on:
+  push:
+    branches: [edidada/hw5]
+    paths: ['.github/workflows/hw5-training.yml']
   workflow_dispatch:
     inputs:
       resume_run:
@@ -71,3 +74,4 @@ jobs:
             hw5/exact-command.txt
             hw5/training.log
           retention-days: 30
+
