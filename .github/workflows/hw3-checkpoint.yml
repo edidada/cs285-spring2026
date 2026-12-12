@@ -1,0 +1,41 @@
+name: CS285 HW3 real Atari checkpoint fidelity
+on:
+  push:
+    branches: [edidada/hw3-pacman-resume]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-resume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHONPATH: src
+      WANDB_MODE: offline
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      SDL_VIDEODRIVER: dummy
+    defaults:
+      run:
+        working-directory: hw3
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.10'
+      - name: Original runtime system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y swig libgl1 libosmesa6 libglfw3
+      - name: Original licensed ROM installation and exact-resume tests
+        run: |
+          set -euo pipefail
+          dependencies=(--no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ale-py==0.7.5' --with 'numpy==1.26.4' --with 'mujoco @ https://files.pythonhosted.org/packages/03/3c/af34a1d53370e2317c379faf23241c6a961e64019cfdfa85c4666b9e56a9/mujoco-2.2.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=8be58a89b2050d3db00d08117e08dcb354b9502a82ea2143c60f8a3c48a2cbca' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match)
+          uv run "${dependencies[@]}" AutoROM --accept-license
+          uv run "${dependencies[@]}" python ../validation/check_hw3_checkpoint.py 2>&1 | tee ../hw3-checkpoint-checks.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw3-real-atari-checkpoint-checks
+          path: hw3-checkpoint-checks.log
