@@ -1,0 +1,55 @@
+name: CS285 HW5 saved training audit
+on:
+  push:
+    branches: [edidada/hw5]
+    paths: ['.github/workflows/hw5-artifact-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [sacbc-cube, sacbc-soccer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48954437862'
+          name: cs285-hw5-training-${{ matrix.name }}
+          path: saved
+      - name: Inspect original checkpoint and evaluations without retraining
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project --with 'torch==2.9.1+cpu' --with numpy --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python - <<'PY' | tee audit.log
+          import csv,glob,json,torch,hashlib,pathlib
+          paths=glob.glob('saved/exp/**/checkpoint.pt',recursive=True)
+          assert len(paths)==1,paths
+          p=pathlib.Path(paths[0]); c=torch.load(p,map_location='cpu',weights_only=False)
+          rows=list(csv.DictReader((p.parent/'eval.csv').open()))
+          flags=json.loads((p.parent/'flags.json').read_text())
+          result={'source_run':48954437862,'source_sha':'18b920b1a9271b82b39dc4dbc3148243b2d7bc82','experiment':flags['exp_name'],'checkpoint_status':c['status'],'next_step':c['next_step'],'checkpoint_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'evaluations':rows,'formal_submission':False}
+          pathlib.Path('audit.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          assert c['status']=='completed' and c['next_step']==1000001
+          assert int(rows[-1]['step'])==1000000
+          assert flags['num_eval_trajectories']>=20
+          print('SAVED_FULL_MILLION_STEP_CHECKPOINT_VERIFIED')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw5-audit-${{ matrix.name }}
+          path: |
+            audit.json
+            audit.log
+          retention-days: 30
