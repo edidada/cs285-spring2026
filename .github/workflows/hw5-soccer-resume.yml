@@ -1,0 +1,77 @@
+name: CS285 HW5 SACBC soccer checkpoint continuation
+on:
+  push:
+    branches: [edidada/hw5]
+    paths: ['.github/workflows/hw5-soccer-resume.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {name: sacbc-soccer, agent: sacbc, task: antsoccer-arena-navigate, alpha: 10}
+    env:
+      TORCH_COMPILE_DISABLE: '1'
+      OMP_NUM_THREADS: '1'
+      MUJOCO_GL: osmesa
+      WANDB_MODE: offline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y libgl1 libosmesa6 libglfw3
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48954437862'
+          name: cs285-hw5-training-${{ matrix.name }}
+          path: hw5
+      - name: Full original-budget training with resumable checkpoint
+        working-directory: hw5
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=src
+          args=(--base_config '${{ matrix.agent }}' --env_name '${{ matrix.task }}-singletask-task1-v0' --alpha '${{ matrix.alpha }}' --training_steps 1000000 --num_eval_trajectories 25 --eval_interval 100000 --run_group '${{ matrix.name }}' --seed 0 --no_gpu)
+          if [[ '${{ matrix.agent }}' == iql ]]; then args+=(--expectile .9); fi
+          printf '%q ' uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python src/scripts/run.py "${args[@]}" > exact-command.txt
+          printf '\n' >> exact-command.txt
+          uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python - <<'PY'
+          import glob,hashlib,json,pathlib,torch
+          paths=glob.glob('exp/**/checkpoint.pt',recursive=True)
+          assert len(paths)==1,paths
+          p=pathlib.Path(paths[0]); digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          c=torch.load(p,map_location='cpu',weights_only=False)
+          assert digest=='d2ce389eaebb3dfec5bbb90e4a08bf8d42ea8eedc212f3fbdda54d1d012177f1',digest
+          assert c['status']=='running' and c['next_step']==600001
+          pathlib.Path('resume-source.json').write_text(json.dumps({'source_run':48954437862,'checkpoint_sha256':digest,'next_step':c['next_step']},indent=2)+'\n')
+          print('VERIFIED_ORIGINAL_SOCCER_CHECKPOINT_600001')
+          PY
+          # Leave time for artifact upload; exit 124 remains an incomplete job.
+          timeout --signal=INT --kill-after=60s 330m uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python src/scripts/run.py "${args[@]}" 2>&1 | tee training.log
+          uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python - <<'PY'
+          import glob, torch
+          paths=glob.glob('exp/**/checkpoint.pt',recursive=True)
+          assert len(paths)==1, paths
+          ckpt=torch.load(paths[0],map_location='cpu',weights_only=False)
+          assert ckpt['status']=='completed' and ckpt['next_step']==1000001
+          print('HW5_FULL_MILLION_STEP_TRAINING_COMPLETED')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw5-training-${{ matrix.name }}
+          path: |
+            hw5/exp
+            hw5/resume-source.json
+            hw5/exact-command.txt
+            hw5/training.log
+          retention-days: 30
