@@ -29,6 +29,10 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
     env = config["make_env"](eval=False)
     eval_env = config["make_env"](eval=True)
     render_env = config["make_env"](eval=True, render=True)
+    for index, environment in enumerate((env, eval_env, render_env)):
+        environment.seed(args.seed + index)
+        environment.action_space.seed(args.seed + index)
+
     exploration_schedule = config["exploration_schedule"]
     discrete = isinstance(env.action_space, gym.spaces.Discrete)
 
@@ -87,7 +91,7 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         epsilon = exploration_schedule.value(step)
 
         # TODO(Section 2.4): Compute action
-        action = None
+        action = agent.get_action(observation, epsilon)
         # ENDTODO
 
         next_observation, reward, done, info = env.step(action)
@@ -128,13 +132,12 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         # Main DQN training loop
         if step >= config["learning_starts"]:
             # TODO(Section 2.4): Sample config["batch_size"] samples from the replay buffer
-            batch = None
+            batch = ptu.from_numpy(replay_buffer.sample(config["batch_size"]))
             # ENDTODO
 
-            batch = ptu.from_numpy(batch)
 
             # TODO(Section 2.4): Train the agent.
-            update_info = None
+            update_info = agent.update(batch["observations"], batch["actions"], batch["rewards"], batch["next_observations"], batch["dones"], step)
             # ENDTODO
 
             # Logging code
@@ -214,7 +217,7 @@ def make_logger(config: dict, args: argparse.Namespace) -> Logger:
         project=args.wandb_project,
         group=config["log_name"],
         name=logdir.split("/")[-1],
-        mode="online",
+        mode=os.environ.get("WANDB_MODE", "online"),
         config=wandb_config,
     )
 
