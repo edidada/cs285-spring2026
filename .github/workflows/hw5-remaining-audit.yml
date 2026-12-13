@@ -1,0 +1,68 @@
+name: CS285 HW5 original IQL FQL checkpoint audit
+on:
+  push:
+    branches: [edidada/hw5]
+    paths: ['.github/workflows/hw5-remaining-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [iql-cube, iql-soccer, fql-cube, fql-soccer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48954437862'
+          name: cs285-hw5-training-${{ matrix.name }}
+          path: saved
+      - name: Read original checkpoint states and CSV without retraining
+        env:
+          EXPERIMENT: ${{ matrix.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project --with 'torch==2.9.1+cpu' --with numpy --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python - <<'PY' | tee audit.log
+          import csv,glob,hashlib,json,os,pathlib,subprocess,torch
+          paths=glob.glob('saved/exp/**/checkpoint.pt',recursive=True)
+          assert len(paths)==1,paths
+          path=pathlib.Path(paths[0]); checkpoint=torch.load(path,map_location='cpu',weights_only=False)
+          rows=list(csv.DictReader((path.parent/'eval.csv').open()))
+          flags_path=path.parent/'flags.json'
+          flags=json.loads(flags_path.read_text()) if flags_path.exists() else None
+          result=dict(experiment=os.environ['EXPERIMENT'],audit_source_sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+                      training_source_sha='18b920b1a9271b82b39dc4dbc3148243b2d7bc82',source_run=48954437862,
+                      checkpoint_status=checkpoint['status'],next_step=checkpoint['next_step'],
+                      checkpoint_sha256=hashlib.file_digest(path.open('rb'),'sha256').hexdigest(),
+                      checkpoint_bytes=path.stat().st_size,optimizer_names=sorted(checkpoint['optimizer_states']),
+                      agent_tensor_shapes={name:list(value.shape) for name,value in checkpoint['agent_state_dict'].items()},
+                      numpy_rng_present='numpy_rng_state' in checkpoint,torch_rng_present='torch_rng_state' in checkpoint,
+                      exact_original_command=pathlib.Path('saved/exact-command.txt').read_text(),
+                      flags=flags,evaluations=rows,formal_submission=False)
+          pathlib.Path('audit.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          assert checkpoint['status'] in ('running','completed')
+          assert 0<checkpoint['next_step']<=1000001
+          assert rows and int(rows[-1]['step'])<checkpoint['next_step']
+          assert result['numpy_rng_present'] and result['torch_rng_present']
+          assert result['optimizer_names']
+          print('ORIGINAL_CHECKPOINT_STATE_INSPECTED_WITHOUT_RETRAINING')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw5-remaining-audit-${{ matrix.name }}
+          path: |
+            audit.json
+            audit.log
+          retention-days: 30

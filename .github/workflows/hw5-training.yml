@@ -1,8 +1,5 @@
 name: CS285 HW5 full OGBench training
 on:
-  push:
-    branches: [edidada/hw5]
-    paths: ['.github/workflows/hw5-training.yml']
   workflow_dispatch:
     inputs:
       resume_run:
@@ -57,7 +54,7 @@ jobs:
           printf '\n' >> exact-command.txt
           # Leave time for artifact upload; exit 124 remains an incomplete job.
           timeout --signal=INT --kill-after=60s 330m uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python src/scripts/run.py "${args[@]}" 2>&1 | tee training.log
-          python - <<'PY'
+          uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python - <<'PY'
           import glob, torch
           paths=glob.glob('exp/**/checkpoint.pt',recursive=True)
           assert len(paths)==1, paths
