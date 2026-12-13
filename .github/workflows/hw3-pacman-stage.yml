@@ -56,7 +56,7 @@ jobs:
           mkdir -p pacman-state
           git rev-parse HEAD > "pacman-state/segment-${{ inputs.segment }}-source-sha.txt"
           cp experiments/dqn/mspacman.yaml pacman-state/original-mspacman.yaml
-          uv run "${dependencies[@]}" python -m pip freeze > "pacman-state/segment-${{ inputs.segment }}-dependencies.txt"
+          uv run "${dependencies[@]}" python -c 'import importlib.metadata; print("\n".join(sorted(d.metadata.get("Name","unknown")+"=="+d.version for d in importlib.metadata.distributions())))' > "pacman-state/segment-${{ inputs.segment }}-dependencies.txt"
           args=(--config_file experiments/dqn/mspacman.yaml --no_gpu --seed 1 --eval_interval 10000 --num_eval_trajectories 10 --num_render_trajectories 0 --checkpoint_file pacman-state/training-checkpoint.zip --run_dir pacman-state/experiment --checkpoint_interval 100000 --segment_steps 280000 --max_runtime_seconds 16200)
           if [[ -s pacman-state/training-checkpoint.zip ]]; then args+=(--resume); fi
           printf '%q ' python src/scripts/run_dqn.py "${args[@]}" > "pacman-state/segment-${{ inputs.segment }}-command.txt"
