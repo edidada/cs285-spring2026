@@ -7,7 +7,10 @@ import hashlib
 import json
 import random
 import tempfile
+import argparse
+import io
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +21,8 @@ from infrastructure import dqn_checkpoint as checkpoint
 from infrastructure import pytorch_util as ptu
 from infrastructure.replay_buffer import MemoryEfficientReplayBuffer
 from scripts.run_dqn import make_config
+from scripts.run_dqn import run_training_loop
+from infrastructure.log_utils import Logger
 
 torch.set_num_threads(1)
 ptu.init_gpu(use_gpu=False)
@@ -153,6 +158,43 @@ class CheckpointChecks(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError,'identity'):
             checkpoint.load_checkpoint(self.path,agent=self.agent,replay_buffer=self.buffer,
                                        environments=self.environments,identity={'wrong_config':True})
+
+    def test_actual_training_loop_split_matches_uninterrupted(self):
+        fixture=dict(config,total_steps=16,learning_starts=2,batch_size=2)
+        original_make_env=fixture['make_env']
+        def short_environment(**kwargs):
+            env=original_make_env(**kwargs)
+            layer=env
+            while 'env' in vars(layer):
+                if '_max_episode_steps' in vars(layer):layer._max_episode_steps=64
+                layer=vars(layer)['env']
+            return env
+        fixture['make_env']=short_environment
+        def execute(directory,segment=None,resume=False):
+            directory.mkdir(exist_ok=True)
+            args=argparse.Namespace(seed=1,no_gpu=True,which_gpu=0,log_interval=2,eval_interval=5,
+                 num_eval_trajectories=1,num_render_trajectories=0,
+                 config_file='experiments/dqn/mspacman.yaml',
+                 checkpoint_file=str(directory/'checkpoint.zip'),checkpoint_interval=100,
+                 resume=resume,segment_steps=segment,max_runtime_seconds=None)
+            logger=Logger(str(directory/'log.csv'))
+            try:
+                with patch('infrastructure.log_utils.wandb.log'):
+                    run_training_loop(fixture,logger,args)
+            finally:
+                logger.close()
+            with zipfile.ZipFile(args.checkpoint_file) as archive:
+                return torch.load(io.BytesIO(archive.read('state.pt')),weights_only=False)
+        root=Path(self.temporary.name)
+        expected=execute(root/'uninterrupted')
+        partial=execute(root/'split',segment=8)
+        self.assertEqual(partial['next_step'],8)
+        self.assertEqual(partial['status'],'running')
+        actual=execute(root/'split',resume=True)
+        self.assertEqual(actual['next_step'],16)
+        self.assertEqual(actual['status'],'completed')
+        for name in ['agent','optimizer','lr_scheduler','rng','observation','logger','replay']:
+            assert_nested_equal(self,expected[name],actual[name])
 
 
 if __name__=='__main__':
