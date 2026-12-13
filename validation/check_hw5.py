@@ -1,5 +1,6 @@
 """Independent algorithm checks; not OGBench training acceptance."""
-import unittest,math
+import unittest,math,tempfile
+from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 import torch
@@ -11,6 +12,7 @@ from configs.fql_config import fql_config
 from agents.sacbc_agent import SACBCAgent
 from agents.iql_agent import IQLAgent
 from agents.fql_agent import FQLAgent
+from infrastructure.log_utils import Logger
 ptu.init_gpu(False)
 def agent(kind):
     config={'sacbc':sacbc_config,'iql':iql_config,'fql':fql_config}[kind]('cube-single-play-singletask-task1-v0',hidden_size=8,num_layers=1,learning_rate=0.,alpha=2.)
@@ -18,6 +20,23 @@ def agent(kind):
 def data():return torch.zeros(2,3),torch.zeros(2,2),torch.tensor([1.,2.]),torch.zeros(2,3),torch.tensor([False,True])
 class Checks(unittest.TestCase):
     def setUp(self):torch.manual_seed(3)
+    def test_resume_discards_metrics_beyond_checkpoint_and_preserves_raw_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'train.csv'
+            original=b'value,step\n1,0\n2,10\n30,20\n40,30\n'
+            path.write_bytes(original)
+            logger=Logger(str(path))
+            logger.restore_checkpoint_prefix(21)
+            self.assertEqual(Path(str(path)+'.before-checkpoint-21.csv').read_bytes(),original)
+            with patch('infrastructure.log_utils.wandb.log'):
+                logger.log({'value':300},step=30)
+            logger.close()
+            restored=Logger(str(path))
+            self.assertEqual([row['step'] for row in restored.rows],[0,10,20,30])
+            self.assertEqual([row['value'] for row in restored.rows],[1,2,30,300])
+            unchanged=path.read_bytes()
+            restored.restore_checkpoint_prefix(31)
+            self.assertEqual(path.read_bytes(),unchanged)
     def test_expectile_exact(self):
         torch.testing.assert_close(IQLAgent.iql_expectile_loss(torch.tensor([-2.,2.]),.9),torch.tensor([.4,3.6]))
     def test_all_bellman_targets_and_terminal_mask(self):

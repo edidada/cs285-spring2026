@@ -3,6 +3,7 @@ import csv
 import json
 import os
 import pickle
+import shutil
 import tempfile
 from datetime import datetime
 
@@ -55,6 +56,32 @@ class Logger:
                 {k: self._parse_scalar(v) for k, v in row.items()}
                 for row in reader
             ]
+
+    def restore_checkpoint_prefix(self, next_step):
+        if self.header is None:
+            return
+        if self.file is not None:
+            raise RuntimeError("Restore the log prefix before appending resumed metrics")
+        by_step = {int(row['step']): row for row in self.rows if int(row['step']) < next_step}
+        retained = [by_step[step] for step in sorted(by_step)]
+        if retained == self.rows:
+            return
+        backup_path = f"{self.path}.before-checkpoint-{next_step}.csv"
+        if not os.path.exists(backup_path):
+            shutil.copyfile(self.path, backup_path)
+        temp_fd, temp_path = tempfile.mkstemp(dir=os.path.dirname(self.path) or '.', suffix='.csv.tmp')
+        try:
+            with os.fdopen(temp_fd, 'w', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=self.header)
+                writer.writeheader()
+                writer.writerows(retained)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_path, self.path)
+            self.rows = retained
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
 
     def log(self, row, step):
         row['step'] = step

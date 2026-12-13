@@ -122,6 +122,9 @@ def run_training_loop(
     if is_completed:
         return
 
+    train_logger.restore_checkpoint_prefix(start_step)
+    eval_logger.restore_checkpoint_prefix(start_step)
+
     ep_len = env.spec.max_episode_steps or env.max_episode_steps
 
     step_iterator = range(start_step, config["training_steps"] + 1)
