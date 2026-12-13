@@ -1,0 +1,120 @@
+name: CS285 HW5 original IQL FQL checkpoint continuation
+on:
+  push:
+    branches: [edidada/hw5]
+    paths: ['.github/workflows/hw5-remaining-resume.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - name: iql-cube
+            agent: iql
+            task: cube-single-play
+            alpha: 3
+            next_step: 600001
+            checkpoint_sha256: a97d841974339538a5e6cdae6dd2aa776b951b0e6fd0062e3992e71293b26a89
+          - name: iql-soccer
+            agent: iql
+            task: antsoccer-arena-navigate
+            alpha: 3
+            next_step: 500001
+            checkpoint_sha256: ff74edc2ba7659f439a3f63cbb843197f6f990bce52f98dcf3d630ab88738dad
+          - name: fql-cube
+            agent: fql
+            task: cube-single-play
+            alpha: 1
+            next_step: 700001
+            checkpoint_sha256: 8ab9dedbcc11296ed78b56b91aa7eab609931f6535c26e8395f8e430567375e0
+          - name: fql-soccer
+            agent: fql
+            task: antsoccer-arena-navigate
+            alpha: 1
+            next_step: 700001
+            checkpoint_sha256: 53504cef187da244161cb768f3217538e31fe6453780fc0da63dd7b3154fbe4d
+    env:
+      TORCH_COMPILE_DISABLE: '1'
+      OMP_NUM_THREADS: '1'
+      MUJOCO_GL: osmesa
+      WANDB_MODE: offline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y libgl1 libosmesa6 libglfw3
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48954437862'
+          name: cs285-hw5-training-${{ matrix.name }}
+          path: hw5
+      - name: Verify original audited checkpoint and continue original budget
+        working-directory: hw5
+        env:
+          EXPECTED_CHECKPOINT_SHA256: ${{ matrix.checkpoint_sha256 }}
+          EXPECTED_NEXT_STEP: ${{ matrix.next_step }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=src
+          dependencies=(--no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match)
+          cp exact-command.txt original-command.txt
+          cp training.log original-training.log
+          uv run "${dependencies[@]}" python - <<'PY'
+          import glob,hashlib,json,os,pathlib,torch
+          paths=glob.glob('exp/**/checkpoint.pt',recursive=True)
+          assert len(paths)==1,paths
+          path=pathlib.Path(paths[0]); digest=hashlib.file_digest(path.open('rb'),'sha256').hexdigest()
+          checkpoint=torch.load(path,map_location='cpu',weights_only=False)
+          assert digest==os.environ['EXPECTED_CHECKPOINT_SHA256'],digest
+          assert checkpoint['status']=='running' and checkpoint['next_step']==int(os.environ['EXPECTED_NEXT_STEP'])
+          assert checkpoint['optimizer_states'] and 'numpy_rng_state' in checkpoint and 'torch_rng_state' in checkpoint
+          pathlib.Path('resume-source.json').write_text(json.dumps(dict(source_run=48954437862,audit_run=49067559281,
+              checkpoint_sha256=digest,next_step=checkpoint['next_step']),indent=2)+'\n')
+          print('VERIFIED_AUDITED_ORIGINAL_PARTIAL_CHECKPOINT',checkpoint['next_step'],flush=True)
+          PY
+          args=(--base_config '${{ matrix.agent }}' --env_name '${{ matrix.task }}-singletask-task1-v0' --alpha '${{ matrix.alpha }}' --training_steps 1000000 --num_eval_trajectories 25 --eval_interval 100000 --run_group '${{ matrix.name }}' --seed 0 --no_gpu)
+          if [[ '${{ matrix.agent }}' == iql ]]; then args+=(--expectile .9); fi
+          printf '%q ' uv run "${dependencies[@]}" python src/scripts/run.py "${args[@]}" > exact-command.txt
+          printf '\n' >> exact-command.txt
+          timeout --signal=INT --kill-after=60s 330m uv run "${dependencies[@]}" python -u src/scripts/run.py "${args[@]}" 2>&1 | tee training.log
+          uv run "${dependencies[@]}" python - <<'PY'
+          import csv,glob,hashlib,json,pathlib,torch
+          paths=glob.glob('exp/**/checkpoint.pt',recursive=True)
+          assert len(paths)==1,paths
+          path=pathlib.Path(paths[0]); checkpoint=torch.load(path,map_location='cpu',weights_only=False)
+          rows=list(csv.DictReader((path.parent/'eval.csv').open()))
+          flags=json.loads((path.parent/'flags.json').read_text())
+          result=dict(status=checkpoint['status'],next_step=checkpoint['next_step'],checkpoint_sha256=hashlib.file_digest(path.open('rb'),'sha256').hexdigest(),
+              final_eval_step=int(rows[-1]['step']),final_success_rate=float(rows[-1]['eval/success_rate']),
+              maximum_success_rate=max(float(row['eval/success_rate']) for row in rows),original_training_steps=flags['training_steps'],
+              evaluation_trajectories=flags['num_eval_trajectories'],formal_submission=False)
+          pathlib.Path('completion-summary.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result),flush=True)
+          assert checkpoint['status']=='completed' and checkpoint['next_step']==1000001
+          assert result['final_eval_step']==1000000 and result['original_training_steps']==1000000
+          assert result['evaluation_trajectories']==25
+          print('HW5_FULL_MILLION_STEP_TRAINING_COMPLETED',flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw5-resumed-${{ matrix.name }}
+          path: |
+            hw5/exp
+            hw5/resume-source.json
+            hw5/completion-summary.json
+            hw5/exact-command.txt
+            hw5/original-command.txt
+            hw5/training.log
+            hw5/original-training.log
+          retention-days: 30
