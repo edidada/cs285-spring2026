@@ -1,5 +1,7 @@
 """Independent algorithm checks; not OGBench training acceptance."""
 import unittest,math,tempfile
+import argparse,csv
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
@@ -13,6 +15,7 @@ from agents.sacbc_agent import SACBCAgent
 from agents.iql_agent import IQLAgent
 from agents.fql_agent import FQLAgent
 from infrastructure.log_utils import Logger
+from scripts.run import run_training_loop
 ptu.init_gpu(False)
 def agent(kind):
     config={'sacbc':sacbc_config,'iql':iql_config,'fql':fql_config}[kind]('cube-single-play-singletask-task1-v0',hidden_size=8,num_layers=1,learning_rate=0.,alpha=2.)
@@ -20,6 +23,48 @@ def agent(kind):
 def data():return torch.zeros(2,3),torch.zeros(2,2),torch.tensor([1.,2.]),torch.zeros(2,3),torch.tensor([False,True])
 class Checks(unittest.TestCase):
     def setUp(self):torch.manual_seed(3)
+    def test_real_offline_loop_segment_resume_matches_uninterrupted_updates(self):
+        class Dataset:
+            def sample(self,count):
+                observations=np.random.normal(size=(count,3)).astype(np.float32)
+                actions=np.random.uniform(-1,1,size=(count,2)).astype(np.float32)
+                return dict(observations=observations,actions=actions,rewards=np.ones(count,dtype=np.float32),
+                            next_observations=observations*.5,dones=np.zeros(count,dtype=np.float32))
+        config=fql_config('cube-single-play-singletask-task1-v0',hidden_size=8,num_layers=1,learning_rate=.001,alpha=2.)
+        config.update(training_steps=16,batch_size=2,
+                      make_env_and_dataset=lambda:(SimpleNamespace(spec=SimpleNamespace(max_episode_steps=1)),Dataset()))
+        def execute(directory,segment_steps):
+            args=argparse.Namespace(seed=0,no_gpu=True,which_gpu=0,save_dir=str(directory),
+                num_eval_trajectories=2,log_interval=4,eval_interval=8,segment_steps=segment_steps,max_runtime_seconds=0)
+            train_logger=Logger(str(directory/'train.csv'));eval_logger=Logger(str(directory/'eval.csv'))
+            with patch('infrastructure.log_utils.wandb.log'),patch('scripts.run.utils.sample_n_trajectories',
+                    return_value=[{'episode_statistics':{'s':1.0}},{'episode_statistics':{'s':0.0}}]):
+                run_training_loop(config,train_logger,eval_logger,args)
+            train_logger.close();eval_logger.close()
+            return torch.load(directory/'checkpoint.pt',map_location='cpu',weights_only=False)
+        with tempfile.TemporaryDirectory() as temporary:
+            full=Path(temporary)/'full';split=Path(temporary)/'split';full.mkdir();split.mkdir()
+            uninterrupted=execute(full,0)
+            partial=execute(split,7)
+            self.assertEqual((partial['status'],partial['next_step']),('running',7))
+            self.assertFalse((split/'flags.json').exists())
+            resumed=execute(split,0)
+            self.assertEqual((resumed['status'],resumed['next_step']),('completed',17))
+            def compare(before,after):
+                if torch.is_tensor(before):torch.testing.assert_close(before,after,rtol=0,atol=0)
+                elif isinstance(before,np.ndarray):np.testing.assert_array_equal(before,after)
+                elif isinstance(before,dict):
+                    self.assertEqual(before.keys(),after.keys())
+                    for key in before:compare(before[key],after[key])
+                elif isinstance(before,(tuple,list)):
+                    self.assertEqual(len(before),len(after))
+                    for original,restored in zip(before,after):compare(original,restored)
+                else:self.assertEqual(before,after)
+            compare(uninterrupted,resumed)
+            for name in ['train.csv','eval.csv']:
+                full_rows=list(csv.DictReader((full/name).open()))
+                split_rows=list(csv.DictReader((split/name).open()))
+                self.assertEqual(full_rows,split_rows)
     def test_resume_discards_metrics_beyond_checkpoint_and_preserves_raw_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'train.csv'

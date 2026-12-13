@@ -1,0 +1,72 @@
+name: CS285 HW5 alpha experiment checkpoint segment
+on:
+  workflow_call:
+    inputs:
+      experiment:
+        type: string
+        required: true
+      agent:
+        type: string
+        required: true
+      task:
+        type: string
+        required: true
+      alpha:
+        type: number
+        required: true
+      segment:
+        type: number
+        required: true
+      require_completed:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      PYTHONPATH: src
+      TORCH_COMPILE_DISABLE: '1'
+      OMP_NUM_THREADS: '1'
+      MUJOCO_GL: osmesa
+      WANDB_MODE: offline
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Identify preceding segment
+        id: previous
+        shell: bash
+        env:
+          SEGMENT: ${{ inputs.segment }}
+        run: echo "number=$((SEGMENT-1))" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: inputs.segment > 1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          name: cs285-hw5-sweep-${{ inputs.experiment }}-segment-${{ steps.previous.outputs.number }}
+          path: hw5
+      - run: sudo apt-get update -qq && sudo apt-get install -y libgl1 libosmesa6 libglfw3
+      - name: Original model and data with audited full-state offline checkpoint
+        working-directory: hw5
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sweep-state
+          args=(--experiment '${{ inputs.experiment }}' --agent '${{ inputs.agent }}' --task '${{ inputs.task }}' --alpha '${{ inputs.alpha }}' --segment '${{ inputs.segment }}')
+          if [[ '${{ inputs.require_completed }}' == true ]]; then args+=(--require_completed); fi
+          timeout --signal=INT --kill-after=90s 310m uv run --no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ogbench==1.2.0' --with 'mujoco==3.4.0' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python -u ../validation/run_hw5_sweep_segment.py "${args[@]}" 2>&1 | tee 'sweep-state/segment-${{ inputs.segment }}-training.log'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw5-sweep-${{ inputs.experiment }}-segment-${{ inputs.segment }}
+          path: |
+            hw5/exp/sweep-state/${{ inputs.experiment }}
+            hw5/sweep-state
+          retention-days: 30

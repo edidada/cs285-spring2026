@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import tempfile
+import time
 from typing import Callable, Optional
 
 import numpy as np
@@ -125,6 +126,8 @@ def run_training_loop(
     train_logger.restore_checkpoint_prefix(start_step)
     eval_logger.restore_checkpoint_prefix(start_step)
 
+    segment_started = time.monotonic()
+
     ep_len = env.spec.max_episode_steps or env.max_episode_steps
 
     step_iterator = range(start_step, config["training_steps"] + 1)
@@ -182,6 +185,16 @@ def run_training_loop(
                 checkpoint_callback=checkpoint_callback,
             )
 
+        segment_steps = getattr(args, 'segment_steps', 0)
+        max_runtime_seconds = getattr(args, 'max_runtime_seconds', 0)
+        step_limit_reached = segment_steps > 0 and step - start_step + 1 >= segment_steps
+        time_limit_reached = max_runtime_seconds > 0 and time.monotonic() - segment_started >= max_runtime_seconds
+        if step < config['training_steps'] and (step_limit_reached or time_limit_reached):
+            save_checkpoint(args.save_dir, agent, next_step=step + 1, status='running',
+                            checkpoint_callback=checkpoint_callback)
+            print(f"HW5_SEGMENT_CHECKPOINT_SAVED next_step={step + 1} original_training_steps={config['training_steps']}", flush=True)
+            return
+
     dump_log(agent, train_logger, eval_logger, config, args.save_dir)
     save_checkpoint(
         args.save_dir,
@@ -206,6 +219,8 @@ def setup_arguments(args=None):
     parser.add_argument("--log_interval", type=int, default=10000)
     parser.add_argument("--eval_interval", type=int, default=100000)
     parser.add_argument("--num_eval_trajectories", type=int, default=25)  # Should be greater than or equal to 20 to pass autograder
+    parser.add_argument("--segment_steps", type=int, default=0)
+    parser.add_argument("--max_runtime_seconds", type=float, default=0)
 
     parser.add_argument("--expectile", type=float, default=None)
     parser.add_argument("--alpha", type=float, default=None)
@@ -215,6 +230,9 @@ def setup_arguments(args=None):
     parser.add_argument("job_specs", nargs="*")
 
     args = parser.parse_args(args=args)
+
+    if args.segment_steps < 0 or args.max_runtime_seconds < 0:
+        parser.error('Segment limits must be nonnegative')
 
     return args
 

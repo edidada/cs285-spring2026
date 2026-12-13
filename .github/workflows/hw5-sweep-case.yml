@@ -1,0 +1,56 @@
+name: CS285 HW5 one original-budget alpha experiment
+on:
+  workflow_call:
+    inputs:
+      experiment:
+        type: string
+        required: true
+      agent:
+        type: string
+        required: true
+      task:
+        type: string
+        required: true
+      alpha:
+        type: number
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  segment-1:
+    uses: ./.github/workflows/hw5-sweep-stage.yml
+    with:
+      experiment: ${{ inputs.experiment }}
+      agent: ${{ inputs.agent }}
+      task: ${{ inputs.task }}
+      alpha: ${{ inputs.alpha }}
+      segment: 1
+  segment-2:
+    needs: segment-1
+    uses: ./.github/workflows/hw5-sweep-stage.yml
+    with:
+      experiment: ${{ inputs.experiment }}
+      agent: ${{ inputs.agent }}
+      task: ${{ inputs.task }}
+      alpha: ${{ inputs.alpha }}
+      segment: 2
+  segment-3:
+    needs: segment-2
+    uses: ./.github/workflows/hw5-sweep-stage.yml
+    with:
+      experiment: ${{ inputs.experiment }}
+      agent: ${{ inputs.agent }}
+      task: ${{ inputs.task }}
+      alpha: ${{ inputs.alpha }}
+      segment: 3
+  segment-4:
+    needs: segment-3
+    uses: ./.github/workflows/hw5-sweep-stage.yml
+    with:
+      experiment: ${{ inputs.experiment }}
+      agent: ${{ inputs.agent }}
+      task: ${{ inputs.task }}
+      alpha: ${{ inputs.alpha }}
+      segment: 4
+      require_completed: true

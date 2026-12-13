@@ -1,0 +1,33 @@
+name: CS285 HW5 original-budget alpha comparisons
+on:
+  push:
+    branches: [edidada/hw5]
+    paths: ['.github/workflows/hw5-alpha-sweep.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checks:
+    uses: ./.github/workflows/hw5.yml
+  experiment:
+    needs: checks
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {name: sacbc-cube-a30, agent: sacbc, task: cube-single-play, alpha: 30}
+          - {name: sacbc-cube-a300, agent: sacbc, task: cube-single-play, alpha: 300}
+          - {name: iql-cube-a1, agent: iql, task: cube-single-play, alpha: 1}
+          - {name: iql-cube-a10, agent: iql, task: cube-single-play, alpha: 10}
+          - {name: fql-cube-a30, agent: fql, task: cube-single-play, alpha: 30}
+          - {name: fql-cube-a100, agent: fql, task: cube-single-play, alpha: 100}
+          - {name: fql-soccer-a3, agent: fql, task: antsoccer-arena-navigate, alpha: 3}
+          - {name: fql-soccer-a10, agent: fql, task: antsoccer-arena-navigate, alpha: 10}
+    uses: ./.github/workflows/hw5-sweep-case.yml
+    with:
+      experiment: ${{ matrix.name }}
+      agent: ${{ matrix.agent }}
+      task: ${{ matrix.task }}
+      alpha: ${{ matrix.alpha }}
