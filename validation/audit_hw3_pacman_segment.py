@@ -7,7 +7,17 @@ import yaml
 parser=argparse.ArgumentParser()
 parser.add_argument('--segment',required=True)
 parser.add_argument('--require_completed',action='store_true')
+parser.add_argument('--expected_next_step',type=int)
 args=parser.parse_args()
+
+def file_sha256(path):
+    """Bounded-memory hashing supported by the original Python 3.10 runtime."""
+    digest=hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024*1024),b''):
+            digest.update(block)
+    return digest.hexdigest()
+
 root=Path('pacman-state');path=root/'training-checkpoint.zip'
 with zipfile.ZipFile(path) as archive:
     assert archive.testzip() is None
@@ -23,6 +33,8 @@ assert state['identity']['config_sha256']==hashlib.sha256(config_path.read_bytes
 assert state['identity']['total_steps']==1000000
 assert state['identity']['seed']==1 and state['identity']['num_eval_trajectories']==10
 assert 0 < state['next_step'] <= 1000000
+if args.expected_next_step is not None:
+    assert state['next_step']==args.expected_next_step,state['next_step']
 assert (state['status']=='completed')==(state['next_step']==1000000)
 exported=torch.load(root/'experiment/agent.pt',map_location='cpu',weights_only=True)
 assert all(torch.equal(value,exported[key]) for key,value in state['agent'].items())
@@ -31,7 +43,7 @@ evaluation=[row for row in rows if row.get('Eval_AverageReturn')]
 assert evaluation and max(int(row['step']) for row in rows)<state['next_step']
 summary=dict(segment=args.segment,next_step=state['next_step'],checkpoint_status=state['status'],
              original_total_steps=1000000,replay_capacity=1000000,
-             checkpoint_sha256=hashlib.file_digest(path.open('rb'),'sha256').hexdigest(),
+             checkpoint_sha256=file_sha256(path),
              checkpoint_bytes=path.stat().st_size,all_checkpoint_crc_pass=True,
              complete_state_fields=sorted(state.keys()),
              maximum_eval_return=max(float(row['Eval_AverageReturn']) for row in evaluation),

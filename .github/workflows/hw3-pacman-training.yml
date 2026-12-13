@@ -15,6 +15,11 @@ jobs:
     uses: ./.github/workflows/hw3-pacman-stage.yml
     with:
       segment: '1'
+      # The previous job saved the complete state and then failed only in its
+      # Python 3.10 hash audit. Resume it; never silently restart this experiment.
+      previous_artifact: cs285-hw3-pacman-segment-1
+      previous_run_id: '49065342690'
+      expected_next_step: 279406
   segment-2:
     needs: segment-1
     uses: ./.github/workflows/hw3-pacman-stage.yml

@@ -14,6 +14,9 @@ on:
       require_completed:
         type: boolean
         default: false
+      expected_next_step:
+        type: number
+        default: 0
 permissions:
   contents: read
   actions: read
@@ -52,6 +55,11 @@ jobs:
         run: |
           set -euo pipefail
           dependencies=(--no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ale-py==0.7.5' --with 'numpy==1.26.4' --with 'mujoco @ https://files.pythonhosted.org/packages/03/3c/af34a1d53370e2317c379faf23241c6a961e64019cfdfa85c4666b9e56a9/mujoco-2.2.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=8be58a89b2050d3db00d08117e08dcb354b9502a82ea2143c60f8a3c48a2cbca' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match)
+          if [[ -s pacman-state/training-checkpoint.zip ]]; then
+            recovery_audit=(--segment 'recovered-${{ inputs.segment }}')
+            if [[ '${{ inputs.expected_next_step }}' != 0 ]]; then recovery_audit+=(--expected_next_step '${{ inputs.expected_next_step }}'); fi
+            uv run "${dependencies[@]}" python ../validation/audit_hw3_pacman_segment.py "${recovery_audit[@]}"
+          fi
           uv run "${dependencies[@]}" AutoROM --accept-license
           mkdir -p pacman-state
           git rev-parse HEAD > "pacman-state/segment-${{ inputs.segment }}-source-sha.txt"
