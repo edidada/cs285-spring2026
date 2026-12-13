@@ -1,0 +1,74 @@
+name: CS285 HW3 complete-state Pacman segment
+on:
+  workflow_call:
+    inputs:
+      segment:
+        type: string
+        required: true
+      previous_artifact:
+        type: string
+        default: ''
+      previous_run_id:
+        type: string
+        default: ''
+      require_completed:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PYTHONPATH: src
+      WANDB_MODE: offline
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      SDL_VIDEODRIVER: dummy
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        working-directory: hw3
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        if: inputs.previous_artifact != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.previous_run_id || github.run_id }}
+          name: ${{ inputs.previous_artifact }}
+          path: hw3/pacman-state
+      - name: Original system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y swig libgl1 libosmesa6 libglfw3
+      - name: Original configuration and complete-state segment
+        run: |
+          set -euo pipefail
+          dependencies=(--no-project --with-editable . --with 'torch==2.9.1+cpu' --with 'ale-py==0.7.5' --with 'numpy==1.26.4' --with 'mujoco @ https://files.pythonhosted.org/packages/03/3c/af34a1d53370e2317c379faf23241c6a961e64019cfdfa85c4666b9e56a9/mujoco-2.2.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=8be58a89b2050d3db00d08117e08dcb354b9502a82ea2143c60f8a3c48a2cbca' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match)
+          uv run "${dependencies[@]}" AutoROM --accept-license
+          mkdir -p pacman-state
+          git rev-parse HEAD > "pacman-state/segment-${{ inputs.segment }}-source-sha.txt"
+          cp experiments/dqn/mspacman.yaml pacman-state/original-mspacman.yaml
+          uv run "${dependencies[@]}" python -m pip freeze > "pacman-state/segment-${{ inputs.segment }}-dependencies.txt"
+          args=(--config_file experiments/dqn/mspacman.yaml --no_gpu --seed 1 --eval_interval 10000 --num_eval_trajectories 10 --num_render_trajectories 0 --checkpoint_file pacman-state/training-checkpoint.zip --run_dir pacman-state/experiment --checkpoint_interval 100000 --segment_steps 280000 --max_runtime_seconds 16200)
+          if [[ -s pacman-state/training-checkpoint.zip ]]; then args+=(--resume); fi
+          printf '%q ' python src/scripts/run_dqn.py "${args[@]}" > "pacman-state/segment-${{ inputs.segment }}-command.txt"
+          printf '\n' >> "pacman-state/segment-${{ inputs.segment }}-command.txt"
+          timeout --signal=TERM --kill-after=180s 330m uv run "${dependencies[@]}" python -u src/scripts/run_dqn.py "${args[@]}" 2>&1 | tee "pacman-state/segment-${{ inputs.segment }}-training.log"
+          audit=(--segment '${{ inputs.segment }}')
+          if [[ '${{ inputs.require_completed }}' == true ]]; then audit+=(--require_completed); fi
+          uv run "${dependencies[@]}" python ../validation/audit_hw3_pacman_segment.py "${audit[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs285-hw3-pacman-segment-${{ inputs.segment }}
+          path: hw3/pacman-state
+          compression-level: 0
+          retention-days: 30

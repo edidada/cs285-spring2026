@@ -2,7 +2,9 @@ name: CS285 HW3 real Atari checkpoint fidelity
 on:
   push:
     branches: [edidada/hw3-pacman-resume]
+    paths: ['hw3/src/**', 'validation/check_hw3*']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

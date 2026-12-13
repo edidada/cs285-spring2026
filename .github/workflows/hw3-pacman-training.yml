@@ -1,0 +1,36 @@
+name: CS285 HW3 original million-step Pacman with complete resume
+on:
+  push:
+    branches: [edidada/hw3-pacman-resume]
+    paths: ['.github/workflows/hw3-pacman-training.yml', '.github/workflows/hw3-pacman-stage.yml', 'validation/audit_hw3_pacman_segment.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-resume-checks:
+    uses: ./.github/workflows/hw3-checkpoint.yml
+  segment-1:
+    needs: exact-resume-checks
+    uses: ./.github/workflows/hw3-pacman-stage.yml
+    with:
+      segment: '1'
+  segment-2:
+    needs: segment-1
+    uses: ./.github/workflows/hw3-pacman-stage.yml
+    with:
+      segment: '2'
+      previous_artifact: cs285-hw3-pacman-segment-1
+  segment-3:
+    needs: segment-2
+    uses: ./.github/workflows/hw3-pacman-stage.yml
+    with:
+      segment: '3'
+      previous_artifact: cs285-hw3-pacman-segment-2
+  segment-4:
+    needs: segment-3
+    uses: ./.github/workflows/hw3-pacman-stage.yml
+    with:
+      segment: '4'
+      previous_artifact: cs285-hw3-pacman-segment-3
+      require_completed: true
