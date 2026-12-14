@@ -1,0 +1,51 @@
+name: Archive verified CS285 HW3 ZIP in Git
+
+on:
+  push:
+    branches: [edidada/hw3-archive]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the completed packaging artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16720203551/zip" > hw3-delivery.zip
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          file = Path('hw3-delivery.zip')
+          digest = hashlib.sha256(file.read_bytes()).hexdigest()
+          if file.stat().st_size != 22752383 or digest != '80375f1e58854a359d8fe8af7c8875db9e349cb47b92c858ef3d174f75282b1d':
+              raise ValueError('The package artifact differs from the API digest')
+          with ZipFile(file) as archive:
+              if set(archive.namelist()) != {'submit.zip', 'verification.json'} or archive.testzip() is not None:
+                  raise ValueError('Unexpected package artifact members')
+              archive.extractall('hw3-delivery')
+          provenance = {'artifact_id': 16720203551, 'run_id': 49220728479, 'bytes': file.stat().st_size,
+                        'sha256': digest, 'api_digest_matches': True, 'zip_crc_pass': True}
+          Path('hw3-delivery/artifact-verification.json').write_text(json.dumps(provenance, indent=2) + '\n')
+          PY
+      - name: Commit the verified deliverable to its own Git branch
+        run: |
+          set -euo pipefail
+          git switch --orphan hw3-archive-result
+          cp "$RUNNER_TEMP"/hw3-delivery/{submit.zip,verification.json,artifact-verification.json} .
+          git add -- submit.zip verification.json artifact-verification.json
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Archive CS285 HW3 verified submission ZIP from Actions 49220728479'
+          git push origin HEAD:refs/heads/edidada/hw3-artifacts
