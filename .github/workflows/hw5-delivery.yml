@@ -1,0 +1,29 @@
+name: CS285 HW5 verified delivery
+
+on:
+  push:
+    branches: [edidada/hw5-delivery]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify original completed HW5 artifacts and build submit.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 validation/package_hw5.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cs285-hw5-delivery
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 90
